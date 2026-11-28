@@ -29,10 +29,13 @@ installed, using python bridge.py. The listener is loopback-only port 18083.
 Do not expose it until real device acceptance and HTTPS authentication are
 verified. No OAuth or ChatGPT client support is assumed from source alone.
 
-CI verifies policy denial cases and discovers the actual native tools from
-a built Maestro distribution. This is not device acceptance. On the QA VM
-test the exact candidate CLI and emulator with a reviewed synthetic flow;
-verify before/after UI, screenshot, failure path and actual returned status.
-No private app data may be present. Use the existing Android Engineering
-workflow for device and APK evidence. HTTPS and client connection require
-separate owner-host verification.
+The **Remote QA MCP** workflow verifies policy denial cases and discovers
+the native tools from a built Maestro distribution. Its Android smoke step
+then starts the real adapter on loopback, authenticates using an ephemeral
+key and exercises the original CLI against the fork's demo app on a disposable
+API 32 emulator. It verifies the starting screen, a rejected unapproved flow,
+the approved double-tap flow and its changed screen, and a returned JPEG.
+Look for `MAESTRO_ANDROID_HTTP_SMOKE_OK` on the candidate revision.
+
+For a dedicated QA VM, repeat the smoke test with the reviewed demo fixture
+and verify device isolation, HTTPS and the actual client connection there.
