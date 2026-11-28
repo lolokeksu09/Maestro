@@ -1,0 +1,38 @@
+name: Remote QA MCP
+on:
+  pull_request:
+    paths:
+      - 'deploy/chatgpt-qa/**'
+      - '.github/workflows/remote-qa-mcp.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '17'
+          cache: gradle
+      - name: Install isolated Python environment
+        run: |
+          python3 -m venv /tmp/maestro-qa-venv
+          /tmp/maestro-qa-venv/bin/pip install -r deploy/chatgpt-qa/requirements.txt
+      - name: Test adapter policy
+        working-directory: deploy/chatgpt-qa
+        run: /tmp/maestro-qa-venv/bin/python -m unittest -v test_bridge.py
+      - name: Build original Maestro CLI
+        run: ./gradlew :maestro-cli:installDist
+      - name: Verify native MCP tool discovery
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+        run: |
+          export QA_MAESTRO_BIN="$PWD/maestro-cli/build/install/maestro/bin/maestro"
+          test -x "$QA_MAESTRO_BIN"
+          /tmp/maestro-qa-venv/bin/python deploy/chatgpt-qa/native_smoke.py
