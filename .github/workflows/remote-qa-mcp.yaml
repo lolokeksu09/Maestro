@@ -10,7 +10,7 @@ permissions:
 jobs:
   bridge:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,3 +36,52 @@ jobs:
           export QA_MAESTRO_BIN="$PWD/maestro-cli/build/install/maestro/bin/maestro"
           test -x "$QA_MAESTRO_BIN"
           /tmp/maestro-qa-venv/bin/python deploy/chatgpt-qa/native_smoke.py
+      - name: Build original Android demo app
+        id: demo
+        uses: ./.github/actions/build-demo-app
+        with:
+          platform: android
+      - name: Boot disposable Android emulator
+        timeout-minutes: 10
+        env:
+          ANDROID_OS_IMAGE: system-images;android-32;google_apis;x86_64
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          if ! [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "::error::The Android device smoke requires an accessible /dev/kvm."
+            exit 1
+          fi
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          # Keep sdkmanager's exit status when yes receives SIGPIPE after the prompts end.
+          (set +o pipefail; yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses)
+          sdkmanager --sdk_root="$ANDROID_HOME" --install emulator platform-tools "$ANDROID_OS_IMAGE"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          avdmanager create avd --package "$ANDROID_OS_IMAGE" --name MaestroRemoteQA <<< no
+          emulator @MaestroRemoteQA -port 5554 -no-snapshot -no-window -no-audio -no-boot-anim -accel on -gpu swiftshader -no-metrics >"$RUNNER_TEMP/maestro-emulator.log" 2>&1 &
+          timeout 5m bash .github/scripts/setup_android_device.sh
+      - name: Exercise remote MCP on the live Android emulator
+        timeout-minutes: 12
+        env:
+          DEMO_APK: ${{ steps.demo.outputs.binary-path }}
+          QA_DEVICE: emulator-5554
+          QA_APPROVED_FLOWS: double_tap
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+        run: |
+          export QA_MAESTRO_BIN="$PWD/maestro-cli/build/install/maestro/bin/maestro"
+          export QA_FLOW_ROOT
+          QA_FLOW_ROOT="$(mktemp -d "$RUNNER_TEMP/maestro-remote-flows.XXXXXX")"
+          install -m 0444 e2e/demo_app/.maestro/commands/doubleTapOn.yaml "$QA_FLOW_ROOT/double_tap.yaml"
+          chmod 0555 "$QA_FLOW_ROOT"
+          test "$(adb devices | awk 'NR > 1 && NF {print $1 ":" $2}')" = "$QA_DEVICE:device"
+          adb -s "$QA_DEVICE" install "$DEMO_APK"
+          adb -s "$QA_DEVICE" shell am start -W -n com.example.example/.MainActivity
+          /tmp/maestro-qa-venv/bin/python deploy/chatgpt-qa/device_smoke.py
+      - name: Print emulator diagnostics on failure
+        if: failure()
+        run: |
+          if test -f "$RUNNER_TEMP/maestro-emulator.log"; then
+            tail -n 80 "$RUNNER_TEMP/maestro-emulator.log"
+          fi
