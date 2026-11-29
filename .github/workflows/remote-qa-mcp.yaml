@@ -50,7 +50,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          sdkmanager --install emulator platform-tools "$ANDROID_OS_IMAGE"
+          # Keep sdkmanager's exit status when yes receives SIGPIPE after the prompts end.
+          (set +o pipefail; yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses)
+          sdkmanager --sdk_root="$ANDROID_HOME" --install emulator platform-tools "$ANDROID_OS_IMAGE"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           avdmanager create avd --package "$ANDROID_OS_IMAGE" --name MaestroRemoteQA <<< no
           emulator @MaestroRemoteQA -port 5554 -no-snapshot -no-window -no-audio -no-boot-anim -accel on -gpu swiftshader -no-metrics >"$RUNNER_TEMP/maestro-emulator.log" 2>&1 &
