@@ -1,5 +1,7 @@
 # AGENTS.md — Maestro
 
+[REPO_MAP.md](REPO_MAP.md) — карта исходников, документации и тестов по задачам.
+
 Shared context for any Claude Code skill or subagent operating in this repo. Skills (`.claude/skills/*`) reference this file rather than restating module roles; if a description here drifts from reality, fix it here once and every skill follows.
 
 ## Commits, pull requests, and anything else you publish
